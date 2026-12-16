@@ -24,6 +24,7 @@ const links = [
   { href: "/tienda", label: "Tienda" },
   { href: "/tienda?vista=ofertas", label: "Ofertas" },
   { href: "/servicio-tecnico", label: "Servicio técnico" },
+  { href: "/sorteo", label: "Sorteo" },
 ];
 
 function linkIsActive(pathname: string, vista: string | null, href: string, label: string) {
@@ -31,6 +32,7 @@ function linkIsActive(pathname: string, vista: string | null, href: string, labe
   if (label === "Tienda") return pathname === "/tienda" && vista !== "ofertas";
   if (label === "Ofertas") return pathname === "/tienda" && vista === "ofertas";
   if (label === "Favoritos") return pathname === "/favoritos";
+  if (label === "Sorteo") return pathname === "/sorteo";
   return pathname === href;
 }
 
@@ -211,7 +213,11 @@ function SectionLinks({
             key={link.label}
             href={link.href}
             className={`shrink-0 rounded-full px-2.5 py-1 text-[13px] font-medium transition-colors sm:px-3 sm:py-1.5 sm:text-sm ${
-              active ? "bg-white/10 text-white" : "text-white/80 hover:bg-white/10 hover:text-white"
+              active
+                ? "bg-white/10 text-white"
+                : link.label === "Sorteo"
+                  ? "text-[#00e5ff]/80 hover:bg-[#00e5ff]/10 hover:text-[#00e5ff]"
+                  : "text-white/80 hover:bg-white/10 hover:text-white"
             }`}
           >
             {link.label}

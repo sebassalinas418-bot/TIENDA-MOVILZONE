@@ -283,6 +283,7 @@ function MobileDrawer({ open, onClose, admin = false }: { open: boolean; onClose
                 { href: "/tienda", label: "Tienda" },
                 { href: "/tienda?vista=ofertas", label: "Ofertas" },
                 { href: "/servicio-tecnico", label: "Servicio técnico" },
+                { href: "/sorteo", label: "Sorteo" },
                 ...(readSession() ? [{ href: "/favoritos", label: "Favoritos" }] : []),
               ].map((link) => (
                 <button

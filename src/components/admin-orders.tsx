@@ -139,6 +139,12 @@ function AdminShell({
                 {label}
               </button>
             ))}
+            <Link
+              href="/admin/sorteos"
+              className="ml-0.5 shrink-0 rounded-full border-2 border-sky-500 bg-white px-3.5 py-2 text-sm font-semibold text-sky-700 hover:bg-sky-50 sm:ml-2"
+            >
+              Sorteos
+            </Link>
           </div>
         </div>
       </header>
