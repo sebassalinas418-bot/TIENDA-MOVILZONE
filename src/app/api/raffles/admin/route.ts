@@ -2,7 +2,8 @@ import { connection } from "next/server"
 import { canAccessRaffleAdminRequest } from "@/lib/raffles/admin-auth"
 import { mapRaffleRow, mapTicketRow } from "@/lib/raffles/mappers"
 import { raffleAdminDb } from "@/lib/raffles/supabase"
-import { formatRaffleNumberLabel, isRaffleStatus } from "@/types/raffle"
+import { clampWinnersCount, normalizeWinnersForSave, parseRaffleWinners } from "@/lib/raffles/winners"
+import { formatRaffleNumberLabel, isRaffleStatus, type RaffleWinnerEntry } from "@/types/raffle"
 
 const TICKET_BATCH = 500
 
@@ -55,6 +56,7 @@ type AdminBody = {
   title?: string
   description?: string
   image_url?: string
+  banner_bg_url?: string
   ticket_price?: number
   total_numbers?: number
   alias_transferencia?: string
@@ -65,6 +67,9 @@ type AdminBody = {
   raffleId?: string
   id?: string
   ticketIds?: string[]
+  show_winners_banner?: boolean
+  winners_count?: number
+  winners?: RaffleWinnerEntry[]
 }
 
 export async function POST(request: Request) {
@@ -119,18 +124,24 @@ export async function POST(request: Request) {
         await pauseOtherActiveRaffles(db)
       }
 
+      const winnersCount = clampWinnersCount(body.winners_count)
+      const winners = normalizeWinnersForSave(body.winners ?? [], winnersCount)
+
       const { data: inserted, error: insertError } = await db
         .from("raffles")
         .insert({
           title,
           description: body.description?.trim() ?? "",
           image_url: body.image_url?.trim() ?? "",
+          banner_bg_url: body.banner_bg_url?.trim() ?? "",
           ticket_price: ticketPrice,
           total_numbers: totalNumbers,
           alias_transferencia: body.alias_transferencia?.trim() ?? "",
           whatsapp_number: body.whatsapp_number?.trim() ?? "",
           draw_date: drawDate,
           status,
+          winners_count: winnersCount,
+          winners,
         })
         .select("*")
         .single()
@@ -178,6 +189,7 @@ export async function POST(request: Request) {
       if (body.title !== undefined) patch.title = body.title.trim()
       if (body.description !== undefined) patch.description = body.description.trim()
       if (body.image_url !== undefined) patch.image_url = body.image_url.trim()
+      if (body.banner_bg_url !== undefined) patch.banner_bg_url = body.banner_bg_url.trim()
       if (body.ticket_price !== undefined) patch.ticket_price = body.ticket_price
       if (body.total_numbers !== undefined) patch.total_numbers = body.total_numbers
       if (body.alias_transferencia !== undefined) patch.alias_transferencia = body.alias_transferencia.trim()
@@ -186,6 +198,26 @@ export async function POST(request: Request) {
       if (body.winning_number !== undefined) {
         patch.winning_number = body.winning_number === null ? null : String(body.winning_number).trim()
       }
+      if (body.show_winners_banner !== undefined) {
+        patch.show_winners_banner = Boolean(body.show_winners_banner)
+      }
+
+      if (body.winners !== undefined || body.winners_count !== undefined) {
+        const { data: currentRaffle } = await db
+          .from("raffles")
+          .select("winners, winners_count")
+          .eq("id", raffleId)
+          .maybeSingle()
+
+        const winnersCount = clampWinnersCount(
+          body.winners_count ?? (currentRaffle as { winners_count?: number } | null)?.winners_count
+        )
+        patch.winners_count = winnersCount
+
+        const source = body.winners ?? parseRaffleWinners((currentRaffle as { winners?: unknown } | null)?.winners)
+        patch.winners = normalizeWinnersForSave(source, winnersCount)
+      }
+
       if (body.status !== undefined) {
         const status = body.status.trim()
         if (!isRaffleStatus(status)) {

@@ -14,7 +14,22 @@ import {
   toDatetimeLocalValue,
   whatsAppChatHref,
 } from "@/lib/raffles/admin-client"
-import { formatRaffleNumberLabel, RAFFLE_STATUSES, type Raffle, type RaffleTicket } from "@/types/raffle"
+import { WinnersCountSegment } from "@/components/raffles/winners-count-segment"
+import {
+  clampWinnersCount,
+  emptyWinnersPodium,
+  placesForCount,
+  trimWinnersForSave,
+  type RaffleWinnersCount,
+} from "@/lib/raffles/winners"
+import {
+  formatRaffleNumberLabel,
+  RAFFLE_STATUSES,
+  type Raffle,
+  type RaffleTicket,
+  type RaffleWinnerEntry,
+  type RaffleWinnerPlace,
+} from "@/types/raffle"
 
 type TicketFilter = "all" | "available" | "reserved" | "paid"
 
@@ -25,6 +40,7 @@ function emptyForm() {
     title: "",
     description: "",
     image_url: "",
+    banner_bg_url: "",
     ticket_price: 1000,
     total_numbers: 100,
     draw_date_local: "",
@@ -32,10 +48,19 @@ function emptyForm() {
     whatsapp_number: "",
     status: "active" as Raffle["status"],
     winning_number: "",
+    show_winners_banner: true,
+    winners_count: 1 as RaffleWinnersCount,
+    winners: trimWinnersForSave(emptyWinnersPodium(), 1),
   }
 }
 
-export function AdminRaffles() {
+export function AdminRaffles({
+  createNewSignal = 0,
+  refreshSignal = 0,
+}: {
+  createNewSignal?: number
+  refreshSignal?: number
+}) {
   const [raffles, setRaffles] = useState<Raffle[]>([])
   const [tickets, setTickets] = useState<RaffleTicket[]>([])
   const [loading, setLoading] = useState(true)
@@ -47,7 +72,9 @@ export function AdminRaffles() {
   const [ticketFilter, setTicketFilter] = useState<TicketFilter>("all")
   const [selectedTicketIds, setSelectedTicketIds] = useState<Set<string>>(new Set())
   const [imageError, setImageError] = useState("")
+  const [bannerBgError, setBannerBgError] = useState("")
   const imageRef = useRef<StoreProductImageFieldHandle>(null)
+  const bannerBgRef = useRef<StoreProductImageFieldHandle>(null)
 
   const selectedRaffle = useMemo(
     () => (selectedRaffleId === "new" ? null : raffles.find((item) => item.id === selectedRaffleId) ?? null),
@@ -129,6 +156,18 @@ export function AdminRaffles() {
   }, [load])
 
   useEffect(() => {
+    if (createNewSignal < 1) return
+    setSelectedRaffleId("new")
+    setSelectedTicketIds(new Set())
+    setForm(emptyForm())
+  }, [createNewSignal])
+
+  useEffect(() => {
+    if (refreshSignal < 1) return
+    void load()
+  }, [refreshSignal, load])
+
+  useEffect(() => {
     if (selectedRaffleId === "new") {
       setForm(emptyForm())
       return
@@ -139,6 +178,7 @@ export function AdminRaffles() {
       title: raffle.title,
       description: raffle.description,
       image_url: raffle.image_url,
+      banner_bg_url: raffle.banner_bg_url ?? "",
       ticket_price: raffle.ticket_price,
       total_numbers: raffle.total_numbers,
       draw_date_local: toDatetimeLocalValue(raffle.draw_date),
@@ -146,6 +186,9 @@ export function AdminRaffles() {
       whatsapp_number: raffle.whatsapp_number,
       status: raffle.status,
       winning_number: raffle.winning_number ?? "",
+      show_winners_banner: raffle.show_winners_banner,
+      winners_count: clampWinnersCount(raffle.winners_count),
+      winners: trimWinnersForSave(raffle.winners, clampWinnersCount(raffle.winners_count)),
     })
   }, [selectedRaffleId, raffles])
 
@@ -166,11 +209,21 @@ export function AdminRaffles() {
     return next
   }
 
+  async function persistBannerBgUrl(): Promise<string> {
+    const uploaded = await bannerBgRef.current?.persistPending()
+    const next = (uploaded ?? form.banner_bg_url).trim()
+    if (next && !isPersistableProductImage(next) && !next.startsWith("http")) {
+      throw new Error("La imagen de fondo debe ser una URL http(s) válida o subila con el uploader.")
+    }
+    return next
+  }
+
   async function onCreate() {
     setSaving(true)
     setError(null)
     try {
       const image_url = await persistImageUrl()
+      const banner_bg_url = await persistBannerBgUrl()
       const draw_date = datetimeLocalToIso(form.draw_date_local)
       if (!form.title.trim() || !draw_date) {
         throw new Error("Completá título y fecha del sorteo.")
@@ -180,12 +233,15 @@ export function AdminRaffles() {
         title: form.title.trim(),
         description: form.description.trim(),
         image_url,
+        banner_bg_url,
         ticket_price: Number(form.ticket_price),
         total_numbers: Number(form.total_numbers),
         alias_transferencia: form.alias_transferencia.trim(),
         whatsapp_number: form.whatsapp_number.trim(),
         draw_date,
         status: form.status,
+        winners_count: form.winners_count,
+        winners: form.winners,
       })
       await load()
     } catch (err) {
@@ -201,6 +257,7 @@ export function AdminRaffles() {
     setError(null)
     try {
       const image_url = await persistImageUrl()
+      const banner_bg_url = await persistBannerBgUrl()
       const draw_date = datetimeLocalToIso(form.draw_date_local)
       if (!draw_date) throw new Error("Falta la fecha del sorteo.")
       await postRaffleAdmin({
@@ -209,12 +266,16 @@ export function AdminRaffles() {
         title: form.title.trim(),
         description: form.description.trim(),
         image_url,
+        banner_bg_url,
         ticket_price: Number(form.ticket_price),
         alias_transferencia: form.alias_transferencia.trim(),
         whatsapp_number: form.whatsapp_number.trim(),
         draw_date,
         status: form.status,
         winning_number: form.winning_number.trim() || null,
+        show_winners_banner: form.show_winners_banner,
+        winners_count: form.winners_count,
+        winners: form.winners,
       })
       await load()
     } catch (err) {
@@ -222,6 +283,53 @@ export function AdminRaffles() {
     } finally {
       setSaving(false)
     }
+  }
+
+  async function onSaveWinnersPodium() {
+    if (!selectedRaffle) return
+    setSaving(true)
+    setError(null)
+    try {
+      await postRaffleAdmin({
+        action: "update_raffle",
+        raffleId: selectedRaffle.id,
+        show_winners_banner: form.show_winners_banner,
+        winners_count: form.winners_count,
+        winners: form.winners,
+      })
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al guardar podio.")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function setWinnersCount(count: RaffleWinnersCount) {
+    setForm((prev) => ({
+      ...prev,
+      winners_count: count,
+      winners: trimWinnersForSave(prev.winners, count),
+    }))
+  }
+
+  function updateWinnerPlace(place: RaffleWinnerPlace, patch: Partial<RaffleWinnerEntry>) {
+    setForm((prev) => ({
+      ...prev,
+      winners: prev.winners.map((entry) => (entry.place === place ? { ...entry, ...patch } : entry)),
+    }))
+  }
+
+  function autofillWinnerName(place: RaffleWinnerPlace, numberRaw: string) {
+    if (!selectedRaffle) return
+    const normalized = /^\d+$/.test(numberRaw.trim())
+      ? formatRaffleNumberLabel(Number(numberRaw.trim()), selectedRaffle.total_numbers)
+      : numberRaw.trim()
+    const ticket = raffleTickets.find((item) => item.number_label === normalized)
+    updateWinnerPlace(place, {
+      number_label: normalized,
+      winner_name: ticket?.buyer_name?.trim() || "",
+    })
   }
 
   async function onFinishWithWinner() {
@@ -299,6 +407,35 @@ export function AdminRaffles() {
     return ticket && ticket.status !== "available"
   })
 
+  const isFinished = selectedRaffle?.status === "finished"
+
+  const raffleSummary = useMemo(() => {
+    if (!selectedRaffle) return null
+    const total = selectedRaffle.total_numbers
+    const price = selectedRaffle.ticket_price
+    const sold = stats.paid + stats.reserved
+    const pct = (n: number) => (total > 0 ? Math.round((n / total) * 100) : 0)
+    const buyers = new Set<string>()
+    for (const ticket of raffleTickets) {
+      if (ticket.status === "available") continue
+      const key = (ticket.buyer_phone || ticket.buyer_name || ticket.id).trim()
+      if (key) buyers.add(key)
+    }
+    const deliveredCount = form.winners.filter((entry) => entry.delivered).length
+    return {
+      total,
+      price,
+      sold,
+      pctPaid: pct(stats.paid),
+      pctSold: pct(sold),
+      pctAvailable: pct(stats.available),
+      maxRevenue: total * price,
+      uniqueBuyers: buyers.size,
+      deliveredCount,
+      drawLabel: formatRaffleWhen(selectedRaffle.draw_date),
+    }
+  }, [selectedRaffle, stats, raffleTickets, form.winners])
+
   if (loading) {
     return <p className="text-sm text-gray-500">Cargando sorteos…</p>
   }
@@ -337,7 +474,27 @@ export function AdminRaffles() {
         </button>
       </div>
 
-      {selectedRaffleId !== "new" ? (
+      {selectedRaffleId !== "new" && isFinished && selectedRaffle && raffleSummary ? (
+        <FinishedRaffleSummary
+          raffle={selectedRaffle}
+          summary={raffleSummary}
+          stats={stats}
+          money={money}
+          winningNumber={form.winning_number || selectedRaffle.winning_number || ""}
+          winnerTicket={winnerTicket}
+          winners={form.winners}
+          winnersCount={form.winners_count}
+          showBanner={form.show_winners_banner}
+          raffleTickets={raffleTickets}
+          saving={saving}
+          onShowBanner={(show_winners_banner) => setForm((prev) => ({ ...prev, show_winners_banner }))}
+          onWinnerNumberBlur={(place, value) => autofillWinnerName(place, value)}
+          onUpdateWinner={updateWinnerPlace}
+          onSave={() => void onSaveWinnersPodium()}
+        />
+      ) : null}
+
+      {selectedRaffleId !== "new" && !isFinished ? (
         <div className="grid gap-3 sm:grid-cols-3">
           <StatCard
             title="Total recaudado (pagados)"
@@ -360,6 +517,7 @@ export function AdminRaffles() {
         </div>
       ) : null}
 
+      {selectedRaffleId === "new" || !isFinished ? (
       <section className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-6">
         <h2 className="text-lg font-bold text-gray-900">
           {selectedRaffleId === "new" ? "Crear sorteo" : "Configurar sorteo"}
@@ -405,6 +563,41 @@ export function AdminRaffles() {
               />
             </label>
             {imageError ? <p className="mt-1 text-xs text-rose-600">{imageError}</p> : null}
+          </div>
+          <div className="sm:col-span-2">
+            <p className="text-xs font-semibold text-gray-600">Imagen de fondo del banner (opcional)</p>
+            <p className="mt-0.5 text-[11px] text-gray-500">
+              Se usa en el banner del sorteo activo y en el de ganadores. Dejala vacía para el fondo oscuro por defecto.
+            </p>
+            <div className="mt-2">
+              <StoreProductImageField
+                ref={bannerBgRef}
+                value={form.banner_bg_url}
+                onChange={(url) => setForm((prev) => ({ ...prev, banner_bg_url: url }))}
+                onError={setBannerBgError}
+                productId={selectedRaffle ? `${selectedRaffle.id}-banner-bg` : "raffle-banner-bg-draft"}
+                productName={`${form.title || "Sorteo"} banner`}
+              />
+            </div>
+            <label className="mt-3 block">
+              <span className="text-xs font-semibold text-gray-500">O pegá URL directa</span>
+              <input
+                value={form.banner_bg_url}
+                onChange={(event) => setForm((prev) => ({ ...prev, banner_bg_url: event.target.value }))}
+                className="mt-1 h-10 w-full rounded-xl border border-gray-200 px-3 text-sm"
+                placeholder="https://..."
+              />
+            </label>
+            {form.banner_bg_url.trim() ? (
+              <button
+                type="button"
+                onClick={() => setForm((prev) => ({ ...prev, banner_bg_url: "" }))}
+                className="mt-2 text-xs font-semibold text-rose-600 hover:underline"
+              >
+                Quitar imagen de fondo
+              </button>
+            ) : null}
+            {bannerBgError ? <p className="mt-1 text-xs text-rose-600">{bannerBgError}</p> : null}
           </div>
           <label className="block">
             <span className="text-xs font-semibold text-gray-600">Precio por número ($)</span>
@@ -493,6 +686,43 @@ export function AdminRaffles() {
               placeholder="5492302..."
             />
           </label>
+
+          <div className="sm:col-span-2">
+            <WinnersCountSegment value={form.winners_count} onChange={setWinnersCount} />
+          </div>
+
+          {placesForCount(form.winners_count).map((place) => {
+            const entry = form.winners.find((item) => item.place === place)!
+            const placeLabel =
+              place === 1 ? "1° Premio" : place === 2 ? "2° Premio" : "3° Premio"
+            return (
+              <div key={place} className="rounded-xl border border-gray-100 bg-gray-50 p-4 sm:col-span-2 lg:col-span-1">
+                <p className="text-sm font-bold text-gray-900">{placeLabel}</p>
+                <label className="mt-3 block">
+                  <span className="text-xs font-semibold text-gray-600">Nombre del premio</span>
+                  <input
+                    value={entry.prize_title}
+                    onChange={(event) =>
+                      updateWinnerPlace(place, { prize_title: event.target.value })
+                    }
+                    className="mt-1 h-10 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm"
+                    placeholder="Ej: el producto que sorteás"
+                  />
+                </label>
+                <label className="mt-2 block">
+                  <span className="text-xs font-semibold text-gray-600">Foto del premio (URL)</span>
+                  <input
+                    value={entry.prize_image_url}
+                    onChange={(event) =>
+                      updateWinnerPlace(place, { prize_image_url: event.target.value })
+                    }
+                    className="mt-1 h-10 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm"
+                    placeholder="https://..."
+                  />
+                </label>
+              </div>
+            )
+          })}
         </div>
         <div className="mt-6 flex flex-wrap gap-2">
           {selectedRaffleId === "new" ? (
@@ -516,8 +746,9 @@ export function AdminRaffles() {
           )}
         </div>
       </section>
+      ) : null}
 
-      {selectedRaffle ? (
+      {selectedRaffle && !isFinished ? (
         <section className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-6">
           <h2 className="text-lg font-bold text-gray-900">Cierre y número ganador</h2>
           <p className="mt-1 text-sm text-gray-600">
@@ -561,7 +792,7 @@ export function AdminRaffles() {
         </section>
       ) : null}
 
-      {selectedRaffle ? (
+      {selectedRaffle && !isFinished ? (
         <section className="space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="text-lg font-bold text-gray-900">Números</h2>
@@ -709,6 +940,196 @@ export function AdminRaffles() {
           </div>
         </section>
       ) : null}
+    </div>
+  )
+}
+
+function FinishedRaffleSummary({
+  raffle,
+  summary,
+  stats,
+  money,
+  winningNumber,
+  winnerTicket,
+  winners,
+  winnersCount,
+  showBanner,
+  raffleTickets,
+  saving,
+  onShowBanner,
+  onWinnerNumberBlur,
+  onUpdateWinner,
+  onSave,
+}: {
+  raffle: Raffle
+  summary: {
+    total: number
+    price: number
+    sold: number
+    pctPaid: number
+    pctSold: number
+    pctAvailable: number
+    maxRevenue: number
+    uniqueBuyers: number
+    deliveredCount: number
+    drawLabel: string
+  }
+  stats: { paid: number; reserved: number; available: number; collectedAmount: number; pendingAmount: number }
+  money: Intl.NumberFormat
+  winningNumber: string
+  winnerTicket: RaffleTicket | null
+  winners: RaffleWinnerEntry[]
+  winnersCount: RaffleWinnersCount
+  showBanner: boolean
+  raffleTickets: RaffleTicket[]
+  saving: boolean
+  onShowBanner: (value: boolean) => void
+  onWinnerNumberBlur: (place: RaffleWinnerPlace, value: string) => void
+  onUpdateWinner: (place: RaffleWinnerPlace, patch: Partial<RaffleWinnerEntry>) => void
+  onSave: () => void
+}) {
+  function ticketForEntry(entry: RaffleWinnerEntry) {
+    if (!entry.number_label.trim()) return null
+    return (
+      raffleTickets.find((ticket) => ticket.number_label === entry.number_label.trim()) ?? null
+    )
+  }
+
+  return (
+    <section className="rounded-2xl border border-neutral-200 bg-gradient-to-br from-neutral-950 via-neutral-900 to-neutral-950 p-5 text-white shadow-sm sm:p-7">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-bold tracking-[0.2em] text-emerald-400 uppercase">Sorteo finalizado</p>
+          <h2 className="mt-1 text-2xl font-black sm:text-3xl">{raffle.title}</h2>
+          <p className="mt-1 text-sm text-white/70">Sorteado: {summary.drawLabel}</p>
+        </div>
+        <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-bold">
+          {summary.total} números · {money.format(summary.price)} c/u
+        </span>
+      </div>
+
+      <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <SummaryMetric label="Recaudado (pagados)" value={money.format(stats.collectedAmount)} hint={`${stats.paid} números · ${summary.pctPaid}% del total`} />
+        <SummaryMetric label="Pendiente (reservados)" value={money.format(stats.pendingAmount)} hint={`${stats.reserved} números`} />
+        <SummaryMetric label="Vendidos / asignados" value={`${summary.sold} / ${summary.total}`} hint={`${summary.pctSold}% del total`} />
+        <SummaryMetric label="Compradores únicos" value={String(summary.uniqueBuyers)} hint={`${stats.available} disponibles (${summary.pctAvailable}%)`} />
+      </div>
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <SummaryMetric
+          label="Techo si se vendiera todo"
+          value={money.format(summary.maxRevenue)}
+          hint="Referencia"
+          dim
+        />
+        <SummaryMetric
+          label="N° ganador del sorteo"
+          value={winningNumber || "—"}
+          hint={
+            winnerTicket
+              ? `${winnerTicket.buyer_name ?? "Sin nombre"} · ${winnerTicket.buyer_phone ?? "Sin tel."}`
+              : "Sin ticket asociado"
+          }
+        />
+        <SummaryMetric
+          label="Premios entregados"
+          value={`${summary.deliveredCount} / ${winnersCount}`}
+          hint={showBanner ? "Banner visible en la tienda" : "Banner oculto en la tienda"}
+        />
+      </div>
+
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-4 py-3">
+        <label className="flex cursor-pointer items-center gap-3">
+          <input
+            type="checkbox"
+            checked={showBanner}
+            onChange={(event) => onShowBanner(event.target.checked)}
+            className="h-4 w-4 rounded border-white/30"
+          />
+          <span className="text-sm font-semibold">Mostrar banner de ganadores en la tienda</span>
+        </label>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={onSave}
+          className="rounded-full bg-sky-500 px-4 py-2 text-sm font-bold text-white hover:bg-sky-400 disabled:opacity-60"
+        >
+          Guardar publicación
+        </button>
+      </div>
+
+      <div className="mt-4 space-y-3">
+        <p className="text-xs font-bold tracking-wide text-white/60 uppercase">Ganadores y premios</p>
+        {placesForCount(winnersCount).map((place) => {
+          const entry = winners.find((item) => item.place === place)!
+          const ticket = ticketForEntry(entry)
+          const placeLabel = place === 1 ? "1° Ganador" : place === 2 ? "2° Ganador" : "3° Ganador"
+          return (
+            <div
+              key={place}
+              className="rounded-xl border border-white/10 bg-white/5 p-4 sm:flex sm:flex-wrap sm:items-start sm:gap-4"
+            >
+              <div className="min-w-[10rem] flex-1">
+                <p className="text-sm font-black text-amber-200">{placeLabel}</p>
+                {entry.prize_title ? (
+                  <p className="mt-1 text-xs text-white/55">Premio: {entry.prize_title}</p>
+                ) : null}
+                <label className="mt-3 block max-w-[8rem]">
+                  <span className="text-[11px] font-semibold text-white/50">N°</span>
+                  <input
+                    value={entry.number_label}
+                    onChange={(event) => onUpdateWinner(place, { number_label: event.target.value })}
+                    onBlur={(event) => onWinnerNumberBlur(place, event.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-white/15 bg-black/30 px-2 text-sm font-bold text-white tabular-nums"
+                  />
+                </label>
+              </div>
+              <div className="mt-3 min-w-[12rem] flex-1 sm:mt-0">
+                <p className="text-[11px] font-semibold text-white/50">Nombre</p>
+                <p className="mt-1 text-sm font-semibold text-white">{entry.winner_name || "—"}</p>
+                <p className="mt-2 text-[11px] font-semibold text-white/50">Teléfono</p>
+                <p className="mt-1 text-sm text-white/80">{ticket?.buyer_phone ?? "—"}</p>
+              </div>
+              <label className="mt-3 flex cursor-pointer items-center gap-2 sm:mt-8">
+                <input
+                  type="checkbox"
+                  checked={entry.delivered}
+                  onChange={(event) => onUpdateWinner(place, { delivered: event.target.checked })}
+                  className="h-4 w-4"
+                />
+                <span className="text-xs font-bold text-emerald-300">¡ENTREGADO!</span>
+              </label>
+            </div>
+          )
+        })}
+      </div>
+
+      {winningNumber && winnerTicket ? (
+        <p className="mt-4 text-xs text-white/45">
+          Ganador principal del cierre: N° {winningNumber} · {winnerTicket.buyer_name ?? "—"} ·{" "}
+          {winnerTicket.buyer_phone ?? "—"}
+        </p>
+      ) : null}
+    </section>
+  )
+}
+
+function SummaryMetric({
+  label,
+  value,
+  hint,
+  dim,
+}: {
+  label: string
+  value: string
+  hint: string
+  dim?: boolean
+}) {
+  return (
+    <div className={`rounded-xl border border-white/10 p-3 ${dim ? "bg-black/20" : "bg-white/5"}`}>
+      <p className="text-[11px] font-semibold text-white/55">{label}</p>
+      <p className="mt-1 text-lg font-black tabular-nums">{value}</p>
+      <p className="mt-0.5 text-[11px] text-white/45">{hint}</p>
     </div>
   )
 }

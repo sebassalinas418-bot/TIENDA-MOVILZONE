@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ActiveRaffleHomeSlot } from "@/components/raffles/active-raffle-home-slot";
+import { RaffleWinnersPublicSlot } from "@/components/raffles/raffle-winners-public-slot";
 import { BenefitRow } from "@/components/home-hero";
 import { FeaturedProducts, HomeSlider, RepairInvite, TrustStrip } from "@/components/home-cover";
 import { LoginPrompt } from "@/components/login-prompt";
@@ -14,7 +16,13 @@ import { useAdminAccess } from "@/lib/admin-access";
 import { readSession, SESSION_EVENT, signOut, type DemoSession } from "@/lib/session";
 import { storeSearchPath } from "@/lib/store-search-path";
 
-export function Catalog() {
+export function Catalog({
+  showRaffleWinnersBanner = false,
+  showActiveRaffleBanner = false,
+}: {
+  showRaffleWinnersBanner?: boolean
+  showActiveRaffleBanner?: boolean
+}) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [session, setSession] = useState<DemoSession | null>(null);
@@ -69,6 +77,8 @@ export function Catalog() {
         <PageSkyFade />
         <div className="relative">
           <HomeSlider />
+          {showActiveRaffleBanner ? <ActiveRaffleHomeSlot /> : null}
+          {showRaffleWinnersBanner ? <RaffleWinnersPublicSlot hideWhenActiveRaffle /> : null}
           <BenefitRow />
           <FeaturedProducts onAddToCart={handleAddToCart} />
           <RepairInvite />

@@ -3,6 +3,9 @@
 import Image from "next/image"
 import Link from "next/link"
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react"
+import { RafflePrizesShowcase } from "@/components/raffles/raffle-prizes-showcase"
+import { RaffleWinnersPublicSlot } from "@/components/raffles/raffle-winners-public-slot"
+import { prizeDisplayDescription, prizeDisplayTitle } from "@/lib/raffles/prize-display"
 import type { Raffle, RaffleTicketPublic } from "@/types/raffle"
 
 type ActiveResponse = {
@@ -182,6 +185,7 @@ export function RaffleSorteoView() {
 
   return (
     <article className="min-h-[calc(100vh-8rem)] bg-black text-white">
+      <RaffleWinnersPublicSlot hideWhenActiveRaffle className="bg-black" />
       <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
         <p
           className="text-xs font-bold tracking-[0.2em] uppercase"
@@ -231,10 +235,12 @@ export function RaffleSorteoView() {
                   )}
                 </div>
                 <div className="px-5 py-6 sm:px-8 sm:py-8">
-                  <h2 className="text-2xl font-black tracking-tight sm:text-3xl">{raffle.title}</h2>
-                  {raffle.description ? (
-                    <p className="mt-3 text-base leading-7 text-white/85 whitespace-pre-wrap">
-                      {raffle.description}
+                  <h2 className="text-2xl font-black tracking-tight uppercase sm:text-3xl">
+                    {prizeDisplayTitle(raffle, 1) || raffle.title}
+                  </h2>
+                  {prizeDisplayDescription(raffle, 1) ? (
+                    <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-[#00e5ff]/80">
+                      {prizeDisplayDescription(raffle, 1)}
                     </p>
                   ) : null}
                   <div className="mt-6 grid gap-3 sm:grid-cols-2">
@@ -269,6 +275,8 @@ export function RaffleSorteoView() {
                 </div>
               </div>
             </header>
+
+            {!raffle.winning_number ? <RafflePrizesShowcase raffle={raffle} /> : null}
 
             {raffle.winning_number ? (
               <p className="mt-6 text-center text-sm text-white/60">

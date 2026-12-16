@@ -1,6 +1,19 @@
 export const RAFFLE_STATUSES = ["active", "paused", "finished"] as const
 export type RaffleStatus = (typeof RAFFLE_STATUSES)[number]
 
+export type RaffleWinnerPlace = 1 | 2 | 3
+
+export type RaffleWinnerEntry = {
+  place: RaffleWinnerPlace
+  number_label: string
+  winner_name: string
+  prize_title: string
+  prize_image_url: string
+  /** Texto opcional del premio; si falta en 1°, se usa `raffle.description`. */
+  prize_description: string
+  delivered: boolean
+}
+
 export const RAFFLE_TICKET_STATUSES = ["available", "reserved", "paid"] as const
 export type RaffleTicketStatus = (typeof RAFFLE_TICKET_STATUSES)[number]
 
@@ -9,6 +22,8 @@ export type Raffle = {
   title: string
   description: string
   image_url: string
+  /** Imagen de fondo opcional para banners públicos del sorteo. */
+  banner_bg_url: string
   ticket_price: number
   total_numbers: number
   alias_transferencia: string
@@ -16,6 +31,9 @@ export type Raffle = {
   draw_date: string
   status: RaffleStatus
   winning_number: string | null
+  show_winners_banner: boolean
+  winners_count: 1 | 2 | 3
+  winners: RaffleWinnerEntry[]
   created_at: string
 }
 

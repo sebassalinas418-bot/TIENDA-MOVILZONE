@@ -1,3 +1,4 @@
+import { clampWinnersCount, parseRaffleWinners } from "@/lib/raffles/winners"
 import type { Raffle, RaffleTicket, RaffleTicketPublic } from "@/types/raffle"
 
 export function mapRaffleRow(row: Record<string, unknown>): Raffle {
@@ -6,6 +7,7 @@ export function mapRaffleRow(row: Record<string, unknown>): Raffle {
     title: String(row.title ?? ""),
     description: String(row.description ?? ""),
     image_url: String(row.image_url ?? ""),
+    banner_bg_url: row.banner_bg_url ? String(row.banner_bg_url) : "",
     ticket_price: Number(row.ticket_price ?? 0),
     total_numbers: Number(row.total_numbers ?? 0),
     alias_transferencia: String(row.alias_transferencia ?? ""),
@@ -13,6 +15,9 @@ export function mapRaffleRow(row: Record<string, unknown>): Raffle {
     draw_date: String(row.draw_date ?? ""),
     status: row.status as Raffle["status"],
     winning_number: row.winning_number ? String(row.winning_number) : null,
+    show_winners_banner: row.show_winners_banner !== false,
+    winners_count: clampWinnersCount(row.winners_count),
+    winners: parseRaffleWinners(row.winners),
     created_at: String(row.created_at ?? ""),
   }
 }
