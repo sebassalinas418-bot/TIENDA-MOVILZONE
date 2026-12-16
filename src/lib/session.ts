@@ -109,6 +109,7 @@ export async function syncStoreSessionCookie(input: {
   password?: string;
   name?: string;
   tallerToken?: string;
+  reassertListedAdmin?: boolean;
 }) {
   try {
     await fetch("/api/store-auth/session", {

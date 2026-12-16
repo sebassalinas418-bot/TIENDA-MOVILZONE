@@ -1,5 +1,6 @@
 import { createHmac } from "crypto";
 import { NextResponse } from "next/server";
+import { isListedStoreAdminEmail } from "@/lib/session";
 
 export type StoreCookieSession = {
   email: string;
@@ -73,12 +74,5 @@ export function readStoreSessionCookie(request: Request): StoreCookieSession | n
 export function isStoreAdminSession(session: StoreCookieSession | null) {
   if (!session) return false;
   if (session.role === "admin") return true;
-  const listed = (
-    process.env.NEXT_PUBLIC_ADMIN_EMAIL ||
-    process.env.TALLER_ADMIN_EMAIL ||
-    ""
-  )
-    .trim()
-    .toLowerCase();
-  return Boolean(listed && session.email === listed);
+  return isListedStoreAdminEmail(session.email);
 }

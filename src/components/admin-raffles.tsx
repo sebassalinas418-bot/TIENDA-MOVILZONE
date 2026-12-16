@@ -108,7 +108,11 @@ export function AdminRaffles() {
     try {
       const data = await fetchRaffleAdmin()
       if (!data.ok) {
-        setError(data.error ?? "No autorizado o error al cargar.")
+        setError(
+          data.error === "No autorizado."
+            ? "No autorizado en el servidor. Recargá la página; si sigue, cerrá sesión y volvé a entrar con tu cuenta admin (o activá de nuevo el acceso desde Mi cuenta)."
+            : (data.error ?? "No autorizado o error al cargar.")
+        )
         return
       }
       setRaffles(data.raffles ?? [])

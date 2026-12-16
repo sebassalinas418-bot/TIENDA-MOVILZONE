@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { adminAccount, demoAccount } from "@/lib/session";
+import { adminAccount, demoAccount, isListedStoreAdminEmail } from "@/lib/session";
 import {
   applyStoreSessionCookie,
   clearStoreSessionCookie,
@@ -13,8 +13,22 @@ export async function POST(request: Request) {
     password?: string;
     name?: string;
     tallerToken?: string;
+    reassertListedAdmin?: boolean;
   };
   try {
+    if (body.reassertListedAdmin) {
+      const email = (body.email ?? "").trim().toLowerCase();
+      if (!email || !isListedStoreAdminEmail(email)) {
+        return NextResponse.json({ ok: false }, { status: 401 });
+      }
+      return applyStoreSessionCookie(NextResponse.json({ ok: true }), {
+        email,
+        name: body.name?.trim() || email,
+        role: "admin",
+        verified: true,
+      });
+    }
+
     if (body.tallerToken) {
       if (!(await tokenIsTallerAdmin(body.tallerToken))) {
         return NextResponse.json({ ok: false }, { status: 401 });

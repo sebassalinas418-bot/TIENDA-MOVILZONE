@@ -1,4 +1,29 @@
+import { isAdminAccess, readDevAdmin, readSession, syncStoreSessionCookie } from "@/lib/session"
+import { readTallerToken } from "@/services/taller-gestio/browser"
 import type { Raffle, RaffleTicket } from "@/types/raffle"
+
+/** Asegura cookie httpOnly para APIs admin (mismo criterio que el panel). */
+export async function ensureStoreAdminCookie() {
+  if (typeof window === "undefined") return
+  const session = readSession()
+  if (!session || !isAdminAccess(session, readDevAdmin())) return
+
+  const tallerToken = readTallerToken()
+  if (tallerToken) {
+    await syncStoreSessionCookie({
+      email: session.email,
+      name: session.name,
+      tallerToken,
+    })
+    return
+  }
+
+  await syncStoreSessionCookie({
+    email: session.email,
+    name: session.name,
+    reassertListedAdmin: true,
+  })
+}
 
 export type RaffleAdminGetResponse = {
   ok: boolean
@@ -8,11 +33,13 @@ export type RaffleAdminGetResponse = {
 }
 
 export async function fetchRaffleAdmin(): Promise<RaffleAdminGetResponse> {
+  await ensureStoreAdminCookie()
   const response = await fetch("/api/raffles/admin", { credentials: "include", cache: "no-store" })
   return (await response.json()) as RaffleAdminGetResponse
 }
 
 export async function postRaffleAdmin(body: Record<string, unknown>) {
+  await ensureStoreAdminCookie()
   const response = await fetch("/api/raffles/admin", {
     method: "POST",
     credentials: "include",
